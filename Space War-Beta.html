@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Space Shooter: Beta-04 Fixed</title>
+    <style>
+        body { background-color: #050509; color: #eee; font-family: 'Courier New', monospace; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; overflow: hidden; touch-action: none; }
+        .game-header { display: flex; justify-content: space-between; width: 360px; max-width: 90%; margin-bottom: 10px; font-weight: bold; font-size: 14px;}
+        #score-board { color: #4ecca3; }
+        #hi-score { color: #ff8906; }
+        #lvl { color: #f9ed69; }
+        canvas { background-color: #0a0a12; border: 3px solid #e74c3c; box-shadow: 0 0 30px rgba(231, 76, 60, 0.3); height: 70vh; width: auto; border-radius: 8px; }
+        .mobile-controls { display: grid; grid-template-columns: repeat(3, 1fr); grid-gap: 15px; margin-top: 15px; width: 85%; max-width: 300px; }
+        .mobile-controls button { height: 60px; background: rgba(57, 62, 70, 0.5); color: white; border: 2px solid #e74c3c; border-radius: 12px; font-size: 24px; }
+        .btn-fire { border-color: #f9ed69 !important; color: #f9ed69 !important; }
+        @media (min-width: 768px) { .mobile-controls { display: none; } }
+    </style>
+</head>
+<body>
+    <div class="game-header">
+        <div id="score-board">SKOR: <span id="score">0</span> <br><span id="hi-score">REKOR: <span id="bestScore">0</span></span></div>
+        <div>SENJATA: LVL <span id="lvl">1</span></div>
+    </div>
+    <canvas id="gameCanvas" width="360" height="640"></canvas>
+    <div class="mobile-controls">
+        <button id="leftBtn">←</button>
+        <button class="btn-fire" id="fireBtn">🚀</button>
+        <button id="rightBtn">→</button>
+    </div>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const bestScoreEl = document.getElementById('bestScore');
+    const lvlEl = document.getElementById('lvl');
+
+    let rekorTertinggi = localStorage.getItem("spaceShooterHighscore") || 0;
+    bestScoreEl.innerText = rekorTertinggi;
+
+    const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    function playSfx(f, t, d) {
+        try {
+            const o = audioCtx.createOscillator(); const g = audioCtx.createGain();
+            o.type = t; o.frequency.setValueAtTime(f, audioCtx.currentTime);
+            g.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + d);
+            o.connect(g); g.connect(audioCtx.destination);
+            o.start(); o.stop(audioCtx.currentTime + d);
+        } catch(e){}
+    }
+
+    let score = 0, weaponLevel = 1, bullets = [], enemies = [], stars = [], particles = [];
+    const player = { x: 160, y: 550, w: 40, h: 45, speed: 7, L: false, R: false };
+
+    for(let i=0; i<80; i++) stars.push({ x: Math.random()*360, y: Math.random()*640, s: Math.random()*2, v: Math.random()*2+1 });
+
+    function createExplosion(x, y, color) {
+        for(let i=0; i<15; i++) particles.push({ x, y, sx: (Math.random()-0.5)*10, sy: (Math.random()-0.5)*10, life: 1, c: color });
+    }
+
+    function shoot() {
+        playSfx(400, 'square', 0.1);
+        if(weaponLevel === 1) bullets.push({ x: player.x+18, y: player.y, sx: 0, sy: -12 });
+        else if(weaponLevel === 2) {
+            bullets.push({ x: player.x+5, y: player.y+15, sx: 0, sy: -12 });
+            bullets.push({ x: player.x+31, y: player.y+15, sx: 0, sy: -12 });
+        } else {
+            bullets.push({ x: player.x+18, y: player.y, sx: 0, sy: -12 });
+            bullets.push({ x: player.x+18, y: player.y, sx: -4, sy: -11 });
+            bullets.push({ x: player.x+18, y: player.y, sx: 4, sy: -11 });
+        }
+    }
+
+    function update() {
+        ctx.clearRect(0,0,360,640);
+        
+        ctx.fillStyle = "white";
+        stars.forEach(s => { s.y += s.v; if(s.y > 640) s.y = 0; ctx.fillRect(s.x, s.y, s.s, s.s); });
+
+        ctx.shadowBlur = 0;
+        ctx.fillStyle = Math.random() > 0.5 ? '#ff8906' : '#f9ed69';
+        ctx.beginPath();
+        ctx.moveTo(player.x + 8, player.y + 35); ctx.lineTo(player.x + 13, player.y + 48); ctx.lineTo(player.x + 18, player.y + 35);
+        ctx.moveTo(player.x + 22, player.y + 35); ctx.lineTo(player.x + 27, player.y + 48); ctx.lineTo(player.x + 32, player.y + 35);
+        ctx.fill();
+
+        ctx.fillStyle = '#e74c3c';
+        ctx.beginPath();
+        ctx.moveTo(player.x + 20, player.y); ctx.lineTo(player.x - 5, player.y + 35); ctx.lineTo(player.x + 45, player.y + 35);
+        ctx.fill();
+
+        ctx.fillStyle = '#ff8906'; ctx.beginPath();
+        ctx.ellipse(player.x + 20, player.y + 16, 4, 8, 0, 0, Math.PI * 2); ctx.fill();
+
+        if(player.L && player.x > 5) player.x -= player.speed;
+        if(player.R && player.x < 315) player.x += player.speed;
+
+        bullets = bullets.filter(b => {
+            b.x += b.sx; b.y += b.sy;
+            ctx.fillStyle = "#f9ed69"; ctx.fillRect(b.x, b.y, 4, 14);
+            return b.y > 0;
+        });
+
+        let speedMultiplier = 1 + (score / 2500);
+        enemies.forEach((e, ei) => {
+            e.y += (e.v * speedMultiplier);
+            ctx.fillStyle = '#9b59b6';
+            ctx.beginPath();
+            ctx.moveTo(e.x, e.y + 20); ctx.lineTo(e.x - 15, e.y - 10); ctx.lineTo(e.x + 15, e.y - 10);
+            ctx.fill();
+            ctx.fillStyle = '#ff0000';
+            ctx.fillRect(e.x - 5, e.y, 3, 3); ctx.fillRect(e.x + 2, e.y, 3, 3);
+
+            bullets.forEach((b, bi) => {
+                if(Math.hypot(e.x-b.x, e.y-b.y) < 22) {
+                    createExplosion(e.x, e.y, "#9b59b6"); playSfx(150, 'sawtooth', 0.2);
+                    enemies.splice(ei, 1); bullets.splice(bi, 1);
+                    score += 10; scoreEl.innerText = score;
+                    if(score > rekorTertinggi) {
+                        rekorTertinggi = score; localStorage.setItem("spaceShooterHighscore", rekorTertinggi);
+                        bestScoreEl.innerText = rekorTertinggi;
+                    }
+                    if(score >= 1000) { weaponLevel = 3; lvlEl.innerText = "MAX"; }
+                    else if(score >= 400) { weaponLevel = 2; lvlEl.innerText = "2"; }
+                }
+            });
+
+            if(Math.hypot(e.x-(player.x+20), e.y-(player.y+20)) < 35) {
+                createExplosion(e.x, e.y, "#9b59b6"); playSfx(80, 'sine', 0.3); enemies.splice(ei, 1);
+            }
+        });
+        enemies = enemies.filter(e => e.y < 700);
+
+        particles.forEach((p, pi) => {
+            p.x += p.sx; p.y += p.sy; p.life -= 0.03;
+            ctx.globalAlpha = p.life; ctx.fillStyle = p.c;
+            ctx.fillRect(p.x, p.y, 4, 4); ctx.globalAlpha = 1;
+            if(p.life <= 0) particles.splice(pi, 1);
+        });
+
+        requestAnimationFrame(update);
+    }
+
+    // --- BAGIAN YANG TADI TERPOTONG (FIXED) ---
+    let fireInt;
+    const startF = () => { if(audioCtx.state === 'suspended') audioCtx.resume(); if(!fireInt){ shoot(); fireInt = setInterval(shoot, 130); }};
+    const stopF = () => { clearInterval(fireInt); fireInt = null; };
+
+    // Input Keyboard
+    window.addEventListener('keydown', e => {
+        if(e.key === 'ArrowLeft') player.L = true; 
+        if(e.key === 'ArrowRight') player.R = true;
+        if(e.key === ' ' || e.key === 'ArrowUp') startF();
+    });
+    window.addEventListener('keyup', e => {
+        if(e.key === 'ArrowLeft') player.L = false; 
+        if(e.key === 'ArrowRight') player.R = false;
+        if(e.key === ' ' || e.key === 'ArrowUp') stopF();
+    });
+
+    // Input Touch
+    document.getElementById('leftBtn').addEventListener('touchstart', e => { e.preventDefault(); player.L = true; });
+    document.getElementById('leftBtn').addEventListener('touchend', () => player.L = false);
+    document.getElementById('rightBtn').addEventListener('touchstart', e => { e.preventDefault(); player.R = true; });
+    document.getElementById('rightBtn').addEventListener('touchend', () => player.R = false);
+    document.getElementById('fireBtn').addEventListener('touchstart', e => { e.preventDefault(); startF(); });
+    document.getElementById('fireBtn').addEventListener('touchend', stopF);
+
+    setInterval(() => {
+        enemies.push({ x: Math.random()*330 + 15, y: -30, v: Math.random()*1.5 + 2 });
+    }, 900);
+
+    update();
+</script>
+</body>
+</html>
